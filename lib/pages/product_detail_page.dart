@@ -1,10 +1,13 @@
 import 'dart:ui' show PointerDeviceKind;
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../providers/app_state.dart';
 import '../widgets/circle_icon_button.dart';
 import 'chat_page.dart';
 
-// StatefulWidget: dibutuhkan karena ada yang berubah saat disentuh
-// (tombol favorit, slide foto, dan penanda 1/4).
+// StatefulWidget: tetap dibutuhkan untuk state LOKAL halaman ini
+// (slide foto dan penanda 1/4) -> setState.
+// State yang dibagikan ke halaman lain (favorit, tawaran) -> Provider.
 class ProductDetailPage extends StatefulWidget {
   const ProductDetailPage({super.key});
 
@@ -14,8 +17,9 @@ class ProductDetailPage extends StatefulWidget {
 
 class _ProductDetailPageState extends State<ProductDetailPage> {
   final PageController _pageController = PageController();
+
+  // [M10] State lokal -> setState
   int _page = 0;
-  bool _isFavorite = false;
 
   final List<String> _images = const [
     'assets/images/jaket.png',
@@ -30,11 +34,12 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
     super.dispose();
   }
 
+  // [M09] Navigator.push: pindah ke halaman chat
   void _openChat() {
     Navigator.push(context, MaterialPageRoute(builder: (_) => const ChatPage()));
   }
 
-  // Tombol tag: buka form tawar harga (bukan pindah ke chat)
+  // [M09] Bottom sheet mengembalikan nilai lewat Navigator.pop(context, value)
   Future<void> _makeOffer() async {
     final value = await showModalBottomSheet<int>(
       context: context,
@@ -46,26 +51,47 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
       builder: (_) => const _OfferSheet(),
     );
     if (value != null && mounted) {
+      // [M10] Simpan tawaran ke Provider -> kartu "Your offer" di ChatPage ikut berubah
+      context.read<ChatProvider>().setOffer(value);
       ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text("Offer ${_rupiah(value)} sent to Nara's Closet")),
+        SnackBar(content: Text("Offer ${formatRupiah(value)} sent to Nara's Closet")),
       );
     }
   }
 
-  String _rupiah(int v) {
-    final s = v.toString();
-    final b = StringBuffer();
-    for (int i = 0; i < s.length; i++) {
-      if (i > 0 && (s.length - i) % 3 == 0) b.write('.');
-      b.write(s[i]);
+  // [M09] Dialog konfirmasi: Navigator.pop(ctx, true/false) mengirim hasil balik
+  Future<void> _confirmBuy() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Buy this item?'),
+        content: const Text('Olive Linen Work Jacket • Rp 185.000'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Buy'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Olive Linen Work Jacket dibeli!')),
+      );
     }
-    return 'Rp $b';
   }
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
+
+    // [M10] watch: ikon favorit ikut berubah saat Provider berubah
+    final isFavorite = context.watch<ProductProvider>().isFavorite;
 
     return Scaffold(
       appBar: AppBar(
@@ -75,23 +101,33 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
           child: Center(
             child: CircleIconButton(
               icon: Icons.chevron_left,
+              // [M09] Navigator.pop
               onTap: () => Navigator.maybePop(context),
             ),
           ),
         ),
         title: Text('Item Details',
             style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+        // [M09] Action utama (favorit) tampil, action lain masuk overflow menu
         actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 16),
-            child: Center(
-              child: CircleIconButton(
-                icon: _isFavorite ? Icons.favorite : Icons.favorite_border,
-                iconColor: _isFavorite ? Colors.red : null,
-                onTap: () => setState(() => _isFavorite = !_isFavorite),
-              ),
+          Center(
+            child: CircleIconButton(
+              icon: isFavorite ? Icons.favorite : Icons.favorite_border,
+              iconColor: isFavorite ? Colors.red : null,
+              // [M10] read: ubah state lewat Provider
+              onTap: () => context.read<ProductProvider>().toggleFavorite(),
             ),
           ),
+          PopupMenuButton<String>(
+            onSelected: (v) => ScaffoldMessenger.of(context).showSnackBar(
+              SnackBar(content: Text(v == 'share' ? 'Share item...' : 'Report item...')),
+            ),
+            itemBuilder: (_) => const [
+              PopupMenuItem(value: 'share', child: Text('Share')),
+              PopupMenuItem(value: 'report', child: Text('Report')),
+            ],
+          ),
+          const SizedBox(width: 4),
         ],
       ),
       body: SingleChildScrollView(
@@ -159,9 +195,7 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
               const SizedBox(width: 12),
               Expanded(
                 child: FilledButton(
-                  onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-                    const SnackBar(content: Text('Olive Linen Work Jacket dibeli!')),
-                  ),
+                  onPressed: _confirmBuy,
                   style: FilledButton.styleFrom(
                     minimumSize: const Size.fromHeight(56),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
@@ -341,7 +375,7 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
   }
 }
 
-// Form tawar harga (bottom sheet)
+// [M11] Form tawar harga: Form + GlobalKey + TextFormField (validasi) + ChoiceChip
 class _OfferSheet extends StatefulWidget {
   const _OfferSheet();
 
@@ -350,6 +384,10 @@ class _OfferSheet extends StatefulWidget {
 }
 
 class _OfferSheetState extends State<_OfferSheet> {
+  static const int _listingPrice = 185000;
+  static const List<int> _quickOffers = [160000, 170000, 180000];
+
+  final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
   final TextEditingController _controller = TextEditingController();
 
   @override
@@ -358,9 +396,25 @@ class _OfferSheetState extends State<_OfferSheet> {
     super.dispose();
   }
 
+  int? get _parsed => int.tryParse(_controller.text.replaceAll('.', '').trim());
+
+  String? _validate(String? value) {
+    final text = (value ?? '').replaceAll('.', '').trim();
+    if (text.isEmpty) return 'Please enter your offer';
+    final v = int.tryParse(text);
+    if (v == null) return 'Numbers only';
+    if (v < _listingPrice ~/ 2) {
+      return 'Offer is too low (min ${formatRupiah(_listingPrice ~/ 2)})';
+    }
+    if (v > _listingPrice) return 'Offer cannot exceed the listing price';
+    return null;
+  }
+
   void _submit() {
-    final value = int.tryParse(_controller.text.replaceAll('.', '').trim());
-    if (value != null && value > 0) Navigator.pop(context, value);
+    // [M11] validate() menjalankan semua validator di dalam Form
+    if (!_formKey.currentState!.validate()) return;
+    // [M09] Navigator.pop dengan nilai: dikembalikan ke showModalBottomSheet
+    Navigator.pop(context, _parsed);
   }
 
   @override
@@ -371,42 +425,62 @@ class _OfferSheetState extends State<_OfferSheet> {
     return Padding(
       padding: EdgeInsets.fromLTRB(
           16, 24, 16, 16 + MediaQuery.of(context).viewInsets.bottom),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text('Make an offer',
-              style: tt.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
-          const SizedBox(height: 4),
-          Text('Listing price: Rp 185.000',
-              style: tt.bodyMedium?.copyWith(color: cs.outline)),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _controller,
-            autofocus: true,
-            keyboardType: TextInputType.number,
-            onSubmitted: (_) => _submit(),
-            decoration: InputDecoration(
-              prefixText: 'Rp ',
-              hintText: '170000',
-              filled: true,
-              fillColor: Colors.white,
-              border: OutlineInputBorder(
-                borderRadius: BorderRadius.circular(16),
-                borderSide: BorderSide.none,
+      child: Form(
+        key: _formKey,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text('Make an offer',
+                style: tt.titleLarge?.copyWith(fontWeight: FontWeight.w800)),
+            const SizedBox(height: 4),
+            Text('Listing price: ${formatRupiah(_listingPrice)}',
+                style: tt.bodyMedium?.copyWith(color: cs.outline)),
+            const SizedBox(height: 16),
+            // Pilihan cepat: ChoiceChip (terpilih mengikuti isi TextFormField)
+            Wrap(
+              spacing: 8,
+              children: [
+                for (final v in _quickOffers)
+                  ChoiceChip(
+                    label: Text(formatRupiah(v)),
+                    selected: _parsed == v,
+                    onSelected: (_) => setState(() {
+                      _controller.text = v.toString();
+                    }),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _controller,
+              autofocus: true,
+              keyboardType: TextInputType.number,
+              onChanged: (_) => setState(() {}),
+              onFieldSubmitted: (_) => _submit(),
+              validator: _validate,
+              decoration: InputDecoration(
+                prefixText: 'Rp ',
+                hintText: '170000',
+                filled: true,
+                fillColor: Colors.white,
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  borderSide: BorderSide.none,
+                ),
               ),
             ),
-          ),
-          const SizedBox(height: 16),
-          FilledButton(
-            onPressed: _submit,
-            style: FilledButton.styleFrom(
-              minimumSize: const Size.fromHeight(52),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+            const SizedBox(height: 16),
+            FilledButton(
+              onPressed: _submit,
+              style: FilledButton.styleFrom(
+                minimumSize: const Size.fromHeight(52),
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+              ),
+              child: const Text('Send offer'),
             ),
-            child: const Text('Send offer'),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

@@ -1,32 +1,11 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
+import '../providers/app_state.dart';
 import '../widgets/circle_icon_button.dart';
 import '../widgets/notification_card.dart';
 import 'chat_page.dart';
-
-// Data satu notifikasi (read bisa berubah saat kartu disentuh)
-class _Notif {
-  final IconData icon;
-  final bool peach;
-  final String title;
-  final String body;
-  final String time;
-  final String action;
-  final bool today;
-  final bool opensChat;
-  bool read;
-
-  _Notif({
-    required this.icon,
-    required this.title,
-    required this.body,
-    required this.time,
-    required this.action,
-    required this.today,
-    this.peach = false,
-    this.opensChat = false,
-    this.read = false,
-  });
-}
+import 'notification_settings_page.dart';
+import 'product_detail_page.dart';
 
 // [M06] Data satu slide carousel (banner promo)
 class _Promo {
@@ -44,56 +23,21 @@ class NotificationsPage extends StatefulWidget {
 }
 
 class _NotificationsPageState extends State<NotificationsPage> {
-  // [M07] Breakpoint lebar layar (dp) dan batas lebar konten untuk tablet/desktop
+  // [M07] Breakpoint lebar layar (dp) dan batas lebar konten
   static const double _wideBreakpoint = 600;
   static const double _maxContentWidth = 1100;
 
-  final List<_Notif> _items = [
-    _Notif(
-      icon: Icons.local_shipping_outlined,
-      title: 'Your piece is on its way!',
-      body: 'Olive Linen Work Jacket is in transit with J&T. Estimated arrival Oct 3–4.',
-      time: '5 min ago',
-      action: 'Track order',
-      today: true,
-    ),
-    _Notif(
-      icon: Icons.chat_bubble_outline,
-      title: "New message from Nara's Closet",
-      body: '"Hi Maya! I\'ve added a close-up photo so you can see it clearly."',
-      time: '12 min ago',
-      action: 'Reply',
-      today: true,
-      opensChat: true,
-    ),
-    _Notif(
-      icon: Icons.trending_down,
-      peach: true,
-      title: 'A favorite, for a little less',
-      body: 'Canvas City Tote dropped from Rp 110k to Rp 95k. Still looking for a new home.',
-      time: '1 hr ago',
-      action: 'View item',
-      today: true,
-    ),
-    _Notif(
-      icon: Icons.check_circle_outline,
-      title: 'Payment received',
-      body: 'Rp 203.000 paid for order #TM10281. Your payment is safely held until delivery.',
-      time: 'Oct 1 • 10:20',
-      action: 'View receipt',
-      today: false,
-      read: true,
-    ),
-    _Notif(
-      icon: Icons.eco_outlined,
-      title: 'Small choices. Bigger change.',
-      body: 'Join Wear the Change: give a pre-loved piece its next chapter.',
-      time: 'Oct 1 • 09:00',
-      action: 'Explore campaign',
-      today: false,
-      read: true,
-    ),
+  // [M09] TabBar: kategori notifikasi dalam satu halaman
+  static const List<String> _tabLabels = ['All', 'Orders', 'Messages', 'Promos'];
+  static const List<NotifCategory?> _tabCategories = [
+    null,
+    NotifCategory.order,
+    NotifCategory.message,
+    NotifCategory.promo,
   ];
+
+  // [M09] Kunci Scaffold untuk membuka Drawer dari tombol di AppBar
+  final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
 
   // [M06] Sumber item carousel
   final List<_Promo> _promos = const [
@@ -107,6 +51,8 @@ class _NotificationsPageState extends State<NotificationsPage> {
 
   late final PageController _pageController =
       PageController(viewportFraction: 0.88);
+
+  // [M10] State LOKAL (hanya dipakai halaman ini) -> setState
   int _promoIndex = 0;
 
   @override
@@ -115,27 +61,29 @@ class _NotificationsPageState extends State<NotificationsPage> {
     super.dispose();
   }
 
-  int get _unread => _items.where((n) => !n.read).length;
-  List<_Notif> get _todayItems => _items.where((n) => n.today).toList();
-  List<_Notif> get _earlierItems => _items.where((n) => !n.today).toList();
+  // [M09] Navigator.push: pindah ke halaman lain
+  void _push(Widget page) {
+    Navigator.push(context, MaterialPageRoute(builder: (_) => page));
+  }
 
-  void _markAllRead() => setState(() {
-        for (final n in _items) {
-          n.read = true;
-        }
-      });
+  void _snack(String text) {
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
 
-  void _action(_Notif n) {
-    setState(() => n.read = true);
+  void _action(NotifItem n) {
+    // [M10] Ubah state bersama lewat Provider (read = tidak ikut rebuild)
+    context.read<NotificationProvider>().markRead(n);
     if (n.opensChat) {
-      Navigator.push(context, MaterialPageRoute(builder: (_) => const ChatPage()));
+      _push(const ChatPage());
+    } else if (n.opensProduct) {
+      _push(const ProductDetailPage());
     } else {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('${n.action}...')));
+      _snack('${n.action}...');
     }
   }
 
   // Satu kartu notifikasi (dipakai oleh single column maupun two column)
-  Widget _card(_Notif n) {
+  Widget _card(NotifItem n) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: NotificationCard(
@@ -146,7 +94,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
         time: n.time,
         actionLabel: n.action,
         isUnread: !n.read,
-        onTap: () => setState(() => n.read = true),
+        onTap: () => context.read<NotificationProvider>().markRead(n),
         onAction: () => _action(n),
       ),
     );
@@ -157,10 +105,26 @@ class _NotificationsPageState extends State<NotificationsPage> {
     return Text(label, style: tt.labelLarge?.copyWith(fontWeight: FontWeight.w700));
   }
 
-  // Baris atas: chip unread + "Mark all as read" (Row + spaceBetween)
-  Widget _buildHeader() {
+  Widget _badge(int count) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+      decoration: BoxDecoration(
+        color: cs.error,
+        borderRadius: BorderRadius.circular(10),
+      ),
+      child: Text('$count',
+          style: tt.labelSmall?.copyWith(
+              color: cs.onError, fontSize: 10, fontWeight: FontWeight.w700)),
+    );
+  }
+
+  // Baris atas: chip unread + "Mark all as read"
+  Widget _buildHeader(NotificationProvider np) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final unread = np.unread;
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
@@ -171,19 +135,19 @@ class _NotificationsPageState extends State<NotificationsPage> {
             borderRadius: BorderRadius.circular(20),
           ),
           child: Text(
-            _unread == 0 ? 'All caught up' : '$_unread unread',
+            unread == 0 ? 'All caught up' : '$unread unread',
             style: tt.labelMedium?.copyWith(
                 fontSize: 12, color: cs.primary, fontWeight: FontWeight.w700),
           ),
         ),
         InkWell(
-          onTap: _unread == 0 ? null : _markAllRead,
+          onTap: unread == 0 ? null : np.markAllRead,
           child: Text(
             'Mark all as read',
             style: tt.labelLarge?.copyWith(
               fontSize: 12,
               fontWeight: FontWeight.w700,
-              color: _unread == 0 ? cs.outline : cs.primary,
+              color: unread == 0 ? cs.outline : cs.primary,
             ),
           ),
         ),
@@ -191,7 +155,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
     );
   }
 
-  // [M06] Carousel pakai PageView.builder + indikator titik (tanpa package tambahan)
+  // [M06] Carousel pakai PageView.builder + indikator titik
   Widget _buildCarousel(double screenHeight) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
@@ -210,13 +174,13 @@ class _NotificationsPageState extends State<NotificationsPage> {
               final p = _promos[i];
               return Padding(
                 padding: const EdgeInsets.only(right: 8),
-                // [M06] Stack + Positioned: ikon besar transparan di belakang teks
                 child: Container(
                   decoration: BoxDecoration(
                     color: cs.primaryContainer,
                     borderRadius: BorderRadius.circular(16),
                   ),
                   clipBehavior: Clip.antiAlias,
+                  // [M06] Stack + Positioned
                   child: Stack(
                     children: [
                       Positioned(
@@ -272,17 +236,14 @@ class _NotificationsPageState extends State<NotificationsPage> {
     );
   }
 
-  // [M06] HP / layar sempit: satu kolom, ListView.builder (header + kartu)
-  Widget _buildSingleColumn() {
-    // Daftar gabungan: String = judul section, _Notif = kartu
+  // [M06] HP / layar sempit: satu kolom, ListView.builder
+  Widget _buildSingleColumn(List<NotifItem> today, List<NotifItem> earlier) {
     final rows = <Object>[
-      'Today',
-      ..._todayItems,
-      'Yesterday',
-      ..._earlierItems,
+      if (today.isNotEmpty) ...['Today', ...today],
+      if (earlier.isNotEmpty) ...['Yesterday', ...earlier],
     ];
     return ListView.builder(
-      padding: const EdgeInsets.only(bottom: 24),
+      padding: const EdgeInsets.only(top: 12, bottom: 24),
       itemCount: rows.length,
       itemBuilder: (context, i) {
         final r = rows[i];
@@ -292,14 +253,14 @@ class _NotificationsPageState extends State<NotificationsPage> {
             child: _sectionLabel(r),
           );
         }
-        return _card(r as _Notif);
+        return _card(r as NotifItem);
       },
     );
   }
 
   // [M06 + M07] Tablet / landscape / desktop: dua kolom (Row + Expanded)
-  Widget _buildTwoColumns() {
-    Widget column(String label, List<_Notif> list) {
+  Widget _buildTwoColumns(List<NotifItem> today, List<NotifItem> earlier) {
+    Widget column(String label, List<NotifItem> list) {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -316,192 +277,262 @@ class _NotificationsPageState extends State<NotificationsPage> {
       );
     }
 
-    return Row(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Expanded(child: column('Today', _todayItems)),
-        const SizedBox(width: 16),
-        Expanded(child: column('Yesterday', _earlierItems)),
-      ],
+    return Padding(
+      padding: const EdgeInsets.only(top: 12),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(child: column('Today', today)),
+          const SizedBox(width: 16),
+          Expanded(child: column('Yesterday', earlier)),
+        ],
+      ),
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
+  // Isi satu tab (daftar sudah difilter per kategori)
+  Widget _buildTabBody(List<NotifItem> list, bool isWide) {
+    if (list.isEmpty) {
+      return Center(
+        child: Text('Nothing here yet',
+            style: Theme.of(context)
+                .textTheme
+                .bodyMedium
+                ?.copyWith(color: Theme.of(context).colorScheme.outline)),
+      );
+    }
+    final today = list.where((n) => n.today).toList();
+    final earlier = list.where((n) => !n.today).toList();
+    return isWide
+        ? _buildTwoColumns(today, earlier)
+        : _buildSingleColumn(today, earlier);
+  }
+
+  // [M09] Drawer: Header + Menu + Divider
+  Widget _buildDrawer() {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
 
-    // [M07] Informasi perangkat dari MediaQuery
-    final orientation = MediaQuery.orientationOf(context);
-    final screenHeight = MediaQuery.sizeOf(context).height;
-    final isLandscape = orientation == Orientation.landscape;
+    // Tutup drawer dulu (pop), baru pindah halaman (push)
+    void go(Widget page) {
+      Navigator.pop(context);
+      _push(page);
+    }
 
-    return Scaffold(
-      appBar: AppBar(
-        leadingWidth: 64,
-        leading: Padding(
-          padding: const EdgeInsets.only(left: 16),
-          child: Center(
-            child: CircleIconButton(
-              icon: Icons.chevron_left,
-              onTap: () => Navigator.maybePop(context),
-            ),
-          ),
-        ),
-        title: Text('Notifications',
-            style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-        actions: [
-          Padding(
-            padding: const EdgeInsets.only(right: 8),
-            // [M06] Stack + Positioned: badge jumlah unread di atas ikon settings
-            child: Stack(
-              clipBehavior: Clip.none,
+    return Drawer(
+      child: ListView(
+        padding: EdgeInsets.zero,
+        children: [
+          DrawerHeader(
+            decoration: BoxDecoration(color: cs.primaryContainer),
+            child: Column(
+              mainAxisAlignment: MainAxisAlignment.end,
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                IconButton(
-                  icon: const Icon(Icons.settings_outlined),
-                  onPressed: () => ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('Notification settings'))),
+                CircleAvatar(
+                  radius: 24,
+                  backgroundColor: cs.primary,
+                  child: Icon(Icons.person_outline, color: cs.onPrimary),
                 ),
-                if (_unread > 0)
-                  Positioned(
-                    right: 4,
-                    top: 4,
-                    child: IgnorePointer(
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
-                        decoration: BoxDecoration(
-                          color: cs.error,
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                        child: Text('$_unread',
-                            style: tt.labelSmall?.copyWith(
-                                color: cs.onError,
-                                fontSize: 10,
-                                fontWeight: FontWeight.w700)),
-                      ),
-                    ),
-                  ),
+                const SizedBox(height: 12),
+                Text(context.watch<NotificationProvider>().displayName,
+                    style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                Text('ThriftMate', style: tt.bodySmall),
               ],
             ),
           ),
+          ListTile(
+            leading: const Icon(Icons.notifications_outlined),
+            title: const Text('Notifications'),
+            selected: true,
+            onTap: () => Navigator.pop(context),
+          ),
+          ListTile(
+            leading: const Icon(Icons.chat_bubble_outline),
+            title: const Text('Chat with Nara'),
+            onTap: () => go(const ChatPage()),
+          ),
+          ListTile(
+            leading: const Icon(Icons.checkroom_outlined),
+            title: const Text('Item details'),
+            onTap: () => go(const ProductDetailPage()),
+          ),
+          const Divider(),
+          ListTile(
+            leading: const Icon(Icons.settings_outlined),
+            title: const Text('Settings'),
+            onTap: () => go(const NotificationSettingsPage()),
+          ),
         ],
       ),
-      // [M07] LayoutBuilder: layout mengikuti lebar ruang yang diberikan parent
-      body: LayoutBuilder(
-        builder: (context, constraints) {
-          final isWide = constraints.maxWidth >= _wideBreakpoint;
-          final hPad = isWide ? 24.0 : 16.0;
+    );
+  }
 
-          return Center(
-            // Konten dibatasi & ditengahkan agar tidak melebar di tablet/desktop
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: _maxContentWidth),
-              child: Padding(
-                padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 0),
-                child: Column(
-                  children: [
-                    _buildHeader(),
-                    // [M07] Landscape: carousel disembunyikan agar daftar punya ruang
-                    if (!isLandscape) ...[
-                      const SizedBox(height: 12),
-                      _buildCarousel(screenHeight),
-                    ],
-                    const SizedBox(height: 12),
-                    Expanded(
-                      child: isWide ? _buildTwoColumns() : _buildSingleColumn(),
-                    ),
-                  ],
-                ),
+  // [M09] Bottom Navigation (NavigationBar)
+  Widget _buildBottomNav(bool compact) {
+    const labels = ['Home', 'Search', 'Sell', 'Orders', 'Profile'];
+    return NavigationBar(
+      selectedIndex: 4, // halaman ini berada di tab Profile
+      height: compact ? 56 : null,
+      // [M07] Landscape: label disembunyikan agar bar lebih ramping
+      labelBehavior: compact
+          ? NavigationDestinationLabelBehavior.alwaysHide
+          : NavigationDestinationLabelBehavior.alwaysShow,
+      onDestinationSelected: (i) {
+        if (i == 0) {
+          // Navigator.popUntil: kembali ke halaman paling awal (Home)
+          Navigator.of(context).popUntil((r) => r.isFirst);
+        } else if (i != 4) {
+          _snack('${labels[i]} belum tersedia di modul ini');
+        }
+      },
+      destinations: const [
+        NavigationDestination(
+            icon: Icon(Icons.home_outlined), selectedIcon: Icon(Icons.home), label: 'Home'),
+        NavigationDestination(
+            icon: Icon(Icons.search_outlined), selectedIcon: Icon(Icons.search), label: 'Search'),
+        NavigationDestination(
+            icon: Icon(Icons.add_circle_outline), selectedIcon: Icon(Icons.add_circle), label: 'Sell'),
+        NavigationDestination(
+            icon: Icon(Icons.shopping_bag_outlined),
+            selectedIcon: Icon(Icons.shopping_bag),
+            label: 'Orders'),
+        NavigationDestination(
+            icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Profile'),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final tt = Theme.of(context).textTheme;
+
+    // [M10] watch = halaman dibangun ulang otomatis saat Provider berubah
+    final np = context.watch<NotificationProvider>();
+
+    // [M07] Informasi perangkat dari MediaQuery
+    final isLandscape =
+        MediaQuery.orientationOf(context) == Orientation.landscape;
+    final screenHeight = MediaQuery.sizeOf(context).height;
+
+    return DefaultTabController(
+      length: _tabLabels.length,
+      initialIndex: np.defaultTab, // [M11] dipilih lewat DropdownMenu di Settings
+      child: Scaffold(
+        key: _scaffoldKey,
+        // [M09] Drawer ditempatkan pada Scaffold
+        drawer: _buildDrawer(),
+        appBar: AppBar(
+          leadingWidth: 64,
+          leading: Padding(
+            padding: const EdgeInsets.only(left: 16),
+            child: Center(
+              child: CircleIconButton(
+                icon: Icons.chevron_left,
+                // [M09] Navigator.pop: kembali ke halaman sebelumnya
+                onTap: () => Navigator.maybePop(context),
               ),
             ),
-          );
-        },
-      ),
-      // [M07] Landscape: bottom nav dibuat ramping (tanpa label)
-      bottomNavigationBar: _BottomNav(compact: isLandscape),
-    );
-  }
-}
-
-// Navigasi bawah sesuai desain Figma (Profile aktif)
-class _BottomNav extends StatelessWidget {
-  final bool compact;
-  const _BottomNav({this.compact = false});
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final show = !compact;
-    return Container(
-      decoration: BoxDecoration(
-        color: Colors.white,
-        border: Border(top: BorderSide(color: cs.outlineVariant)),
-      ),
-      child: SafeArea(
-        top: false,
-        child: Padding(
-          padding: EdgeInsets.symmetric(vertical: compact ? 4 : 8),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceAround,
-            children: [
-              _NavItem(icon: Icons.home_outlined, label: 'Home', showLabel: show),
-              _NavItem(icon: Icons.circle_outlined, label: 'Search', showLabel: show),
-              _NavItem(icon: Icons.add_circle_outline, label: 'Sell', showLabel: show),
-              _NavItem(icon: Icons.shopping_bag_outlined, label: 'Orders', showLabel: show),
-              _NavItem(label: 'Profile', selected: true, showLabel: show),
-            ],
           ),
-        ),
-      ),
-    );
-  }
-}
-
-class _NavItem extends StatelessWidget {
-  final IconData? icon;
-  final String label;
-  final bool selected;
-  final bool showLabel;
-  const _NavItem({
-    this.icon,
-    required this.label,
-    this.selected = false,
-    this.showLabel = true,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        SizedBox(
-          height: 24,
-          child: Center(
-            child: selected
-                ? Container(
-                    width: 8,
-                    height: 8,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      border: Border.all(color: cs.primary, width: 1.5),
-                    ),
-                  )
-                : Icon(icon, size: 24, color: cs.outline.withAlpha(160)),
-          ),
-        ),
-        if (showLabel) ...[
-          const SizedBox(height: 4),
-          Text(
-            label,
-            style: tt.labelSmall?.copyWith(
-              color: selected ? cs.primary : cs.outline.withAlpha(160),
-              fontWeight: selected ? FontWeight.w700 : FontWeight.w400,
+          title: Text('Notifications',
+              style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+          // [M09] AppBar actions: menu drawer (+ badge unread) dan overflow menu
+          actions: [
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                IconButton(
+                  icon: const Icon(Icons.menu),
+                  tooltip: 'Menu',
+                  onPressed: () => _scaffoldKey.currentState?.openDrawer(),
+                ),
+                if (np.unread > 0)
+                  Positioned(
+                    right: 4,
+                    top: 4,
+                    child: IgnorePointer(child: _badge(np.unread)),
+                  ),
+              ],
             ),
-          ),
-        ],
-      ],
+            // [M11] PopupMenuButton: sorting + aksi lain
+            PopupMenuButton<String>(
+              onSelected: (v) {
+                switch (v) {
+                  case 'read':
+                    np.markAllRead();
+                    break;
+                  case 'newest':
+                    np.setSort(NotifSort.newest);
+                    break;
+                  case 'unread':
+                    np.setSort(NotifSort.unreadFirst);
+                    break;
+                  default:
+                    _push(const NotificationSettingsPage());
+                }
+              },
+              itemBuilder: (_) => [
+                CheckedPopupMenuItem(
+                  value: 'newest',
+                  checked: np.sort == NotifSort.newest,
+                  child: const Text('Sort: Newest'),
+                ),
+                CheckedPopupMenuItem(
+                  value: 'unread',
+                  checked: np.sort == NotifSort.unreadFirst,
+                  child: const Text('Sort: Unread first'),
+                ),
+                const PopupMenuDivider(),
+                const PopupMenuItem(value: 'read', child: Text('Mark all as read')),
+                const PopupMenuItem(
+                    value: 'settings', child: Text('Notification settings')),
+              ],
+            ),
+            const SizedBox(width: 4),
+          ],
+        ),
+        // [M07] LayoutBuilder: layout mengikuti lebar ruang dari parent
+        body: LayoutBuilder(
+          builder: (context, constraints) {
+            final isWide = constraints.maxWidth >= _wideBreakpoint;
+            final hPad = isWide ? 24.0 : 16.0;
+
+            return Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: _maxContentWidth),
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(hPad, 8, hPad, 0),
+                  child: Column(
+                    children: [
+                      _buildHeader(np),
+                      // [M07] Landscape: carousel disembunyikan
+                      if (!isLandscape) ...[
+                        const SizedBox(height: 12),
+                        _buildCarousel(screenHeight),
+                      ],
+                      const SizedBox(height: 4),
+                      // [M09] TabBar + TabBarView
+                      TabBar(
+                        isScrollable: true,
+                        tabs: [for (final l in _tabLabels) Tab(text: l)],
+                      ),
+                      Expanded(
+                        child: TabBarView(
+                          children: [
+                            for (final c in _tabCategories)
+                              _buildTabBody(np.byCategory(c), isWide),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
+        ),
+        bottomNavigationBar: _buildBottomNav(isLandscape),
+      ),
     );
   }
 }

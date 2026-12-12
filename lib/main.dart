@@ -1,7 +1,22 @@
 import 'package:flutter/material.dart';
+import 'package:provider/provider.dart';
 import 'pages/notifications_page.dart';
+import 'providers/app_state.dart';
 
-void main() => runApp(const MyApp());
+void main() {
+  runApp(
+    // [M10] Provider ditaruh di atas MaterialApp supaya semua halaman
+    // (Notification, Product Detail, Chat, Settings) memakai state yang sama
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider(create: (_) => NotificationProvider()),
+        ChangeNotifierProvider(create: (_) => ChatProvider()),
+        ChangeNotifierProvider(create: (_) => ProductProvider()),
+      ],
+      child: const MyApp(),
+    ),
+  );
+}
 
 class MyApp extends StatelessWidget {
   const MyApp({super.key});
