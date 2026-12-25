@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 import '../providers/app_state.dart';
 import '../widgets/chat_bubble.dart';
-import '../widgets/circle_icon_button.dart';
 import 'product_detail_page.dart';
 
 // StatefulWidget: dibutuhkan untuk TextEditingController & ScrollController
@@ -28,7 +27,10 @@ class _ChatPageState extends State<ChatPage> {
   // [M10] Kirim pesan: ubah state lewat Provider, UI ikut ter-update
   void _send() {
     final text = _controller.text;
-    if (text.trim().isEmpty) return;
+    if (text.trim().isEmpty) {
+      _snack('Type a message first'); // [M13] umpan balik validasi
+      return;
+    }
     context.read<ChatProvider>().send(text);
     _controller.clear();
     // Scroll ke pesan terbaru setelah frame berikutnya selesai dibangun
@@ -41,6 +43,79 @@ class _ChatPageState extends State<ChatPage> {
         );
       }
     });
+  }
+
+  // [M13] SnackBar floating
+  void _snack(String text) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        behavior: SnackBarBehavior.floating,
+        content: Text(text),
+      ));
+  }
+
+  // [M13] AlertDialog konfirmasi untuk aksi berisiko (lapor penjual)
+  Future<void> _reportSeller() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.flag_outlined),
+        title: const Text('Report seller?'),
+        content: const Text("Nara's Closet will be reported for review. This action cannot be undone."),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Report'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && mounted) _snack('Report sent. Thank you!');
+  }
+
+  // [M13] Bottom sheet: pilihan lampiran / aksi cepat di chat
+  void _showAttachSheet() {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_outlined),
+              title: const Text('Send a photo'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _snack('Photo picker is not available in this demo');
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.sell_outlined),
+              title: const Text('Make an offer'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _openProduct();
+              },
+            ),
+            ListTile(
+              leading: const Icon(Icons.link),
+              title: const Text('Share this item'),
+              onTap: () {
+                Navigator.pop(ctx);
+                _snack('Item link copied');
+              },
+            ),
+            const SizedBox(height: 8),
+          ],
+        ),
+      ),
+    );
   }
 
   // [M09] Navigator.push: lihat produk yang sedang dibahas
@@ -92,15 +167,18 @@ class _ChatPageState extends State<ChatPage> {
         ),
         // [M09] Action utama (telepon) tampil, sisanya di overflow menu
         actions: [
-          IconButton(icon: const Icon(Icons.phone_outlined), onPressed: () {}),
+          // [M12] IconButton + tooltip
+          IconButton(
+            tooltip: 'Call seller',
+            icon: const Icon(Icons.phone_outlined),
+            onPressed: () => _snack('Calling is not available in this demo'),
+          ),
           PopupMenuButton<String>(
             onSelected: (v) {
               if (v == 'product') {
                 _openProduct();
               } else {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Report seller...')),
-                );
+                _reportSeller();
               }
             },
             itemBuilder: (_) => const [
@@ -136,6 +214,20 @@ class _ChatPageState extends State<ChatPage> {
                 width: 48,
                 height: 48,
                 fit: BoxFit.cover,
+                // [M13] Indikator loading saat gambar diunduh
+                loadingBuilder: (context, child, progress) => progress == null
+                    ? child
+                    : const SizedBox(
+                        width: 48,
+                        height: 48,
+                        child: Center(
+                          child: SizedBox(
+                            width: 20,
+                            height: 20,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                        ),
+                      ),
                 errorBuilder: (_, __, ___) => Container(
                   width: 48,
                   height: 48,
@@ -261,12 +353,11 @@ class _ChatPageState extends State<ChatPage> {
         top: false,
         child: Row(
           children: [
-            CircleIconButton(
-              icon: Icons.add,
-              size: 44,
-              background: cs.primaryContainer,
-              iconColor: cs.primary,
-              bordered: false,
+            // [M12] IconButton tonal (sekunder) untuk lampiran
+            IconButton.filledTonal(
+              tooltip: 'Attach',
+              onPressed: _showAttachSheet,
+              icon: const Icon(Icons.add),
             ),
             const SizedBox(width: 12),
             Expanded(
@@ -289,13 +380,11 @@ class _ChatPageState extends State<ChatPage> {
               ),
             ),
             const SizedBox(width: 12),
-            CircleIconButton(
-              icon: Icons.send_outlined,
-              size: 48,
-              background: cs.primary,
-              iconColor: cs.onPrimary,
-              bordered: false,
-              onTap: _send,
+            // [M12] IconButton filled (utama) untuk kirim pesan
+            IconButton.filled(
+              tooltip: 'Send message',
+              onPressed: _send,
+              icon: const Icon(Icons.send_outlined),
             ),
           ],
         ),

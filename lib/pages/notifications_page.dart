@@ -15,6 +15,14 @@ class _Promo {
   const _Promo(this.icon, this.title, this.subtitle);
 }
 
+// [M12] Satu pilihan pada FAB Menu (ikon + label + aksi)
+class _FabAction {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+  const _FabAction(this.icon, this.label, this.onTap);
+}
+
 class NotificationsPage extends StatefulWidget {
   const NotificationsPage({super.key});
 
@@ -54,6 +62,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
 
   // [M10] State LOKAL (hanya dipakai halaman ini) -> setState
   int _promoIndex = 0;
+  bool _fabOpen = false; // [M12] FAB Menu terbuka / tertutup
 
   @override
   void dispose() {
@@ -66,8 +75,87 @@ class _NotificationsPageState extends State<NotificationsPage> {
     Navigator.push(context, MaterialPageRoute(builder: (_) => page));
   }
 
+  // [M13] Umpan balik: SnackBar floating
   void _snack(String text) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        behavior: SnackBarBehavior.floating,
+        content: Text(text),
+      ));
+  }
+
+  // [M13] SnackBar dengan aksi UNDO: tandai semua dibaca bisa dibatalkan
+  void _markAllRead() {
+    final np = context.read<NotificationProvider>();
+    final count = np.markAllRead();
+    if (count == 0) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        behavior: SnackBarBehavior.floating,
+        content: Text('$count notification${count == 1 ? '' : 's'} marked as read'),
+        action: SnackBarAction(label: 'UNDO', onPressed: np.undoMarkAllRead),
+      ));
+  }
+
+  // [M13] Bottom sheet: detail notifikasi (Track order, View receipt, dst.)
+  void _showDetailSheet(NotifItem n) {
+    showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) {
+        final cs = Theme.of(ctx).colorScheme;
+        final tt = Theme.of(ctx).textTheme;
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Icon(n.icon, color: cs.primary),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Text(n.title,
+                          style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Text(n.body, style: tt.bodyMedium),
+                const SizedBox(height: 8),
+                Text(n.time, style: tt.bodySmall?.copyWith(color: cs.outline)),
+                const SizedBox(height: 20),
+                // [M12] Button hierarchy: Outlined (sekunder) + Filled (utama)
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () => Navigator.pop(ctx),
+                        child: const Text('Close'),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: FilledButton(
+                        onPressed: () {
+                          Navigator.pop(ctx);
+                          _snack('${n.action} • done');
+                        },
+                        child: Text(n.action),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   void _action(NotifItem n) {
@@ -78,7 +166,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
     } else if (n.opensProduct) {
       _push(const ProductDetailPage());
     } else {
-      _snack('${n.action}...');
+      _showDetailSheet(n);
     }
   }
 
@@ -120,7 +208,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
     );
   }
 
-  // Baris atas: chip unread + "Mark all as read"
+  // Baris atas: chip unread + SegmentedButton filter (All / Unread)
   Widget _buildHeader(NotificationProvider np) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
@@ -140,16 +228,16 @@ class _NotificationsPageState extends State<NotificationsPage> {
                 fontSize: 12, color: cs.primary, fontWeight: FontWeight.w700),
           ),
         ),
-        InkWell(
-          onTap: unread == 0 ? null : np.markAllRead,
-          child: Text(
-            'Mark all as read',
-            style: tt.labelLarge?.copyWith(
-              fontSize: 12,
-              fontWeight: FontWeight.w700,
-              color: unread == 0 ? cs.outline : cs.primary,
-            ),
-          ),
+        // [M12] SegmentedButton: pilihan berubah -> daftar langsung tersaring
+        SegmentedButton<NotifFilter>(
+          showSelectedIcon: false,
+          style: SegmentedButton.styleFrom(visualDensity: VisualDensity.compact),
+          segments: const [
+            ButtonSegment(value: NotifFilter.all, label: Text('All')),
+            ButtonSegment(value: NotifFilter.unread, label: Text('Unread')),
+          ],
+          selected: {np.filter},
+          onSelectionChanged: (s) => np.setFilter(s.first),
         ),
       ],
     );
@@ -243,7 +331,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
       if (earlier.isNotEmpty) ...['Yesterday', ...earlier],
     ];
     return ListView.builder(
-      padding: const EdgeInsets.only(top: 12, bottom: 24),
+      padding: const EdgeInsets.only(top: 12, bottom: 96), // ruang untuk FAB
       itemCount: rows.length,
       itemBuilder: (context, i) {
         final r = rows[i];
@@ -268,7 +356,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
           const SizedBox(height: 12),
           Expanded(
             child: ListView.builder(
-              padding: const EdgeInsets.only(bottom: 24),
+              padding: const EdgeInsets.only(bottom: 96), // ruang untuk FAB
               itemCount: list.length,
               itemBuilder: (context, i) => _card(list[i]),
             ),
@@ -293,12 +381,32 @@ class _NotificationsPageState extends State<NotificationsPage> {
   // Isi satu tab (daftar sudah difilter per kategori)
   Widget _buildTabBody(List<NotifItem> list, bool isWide) {
     if (list.isEmpty) {
+      // [M13] Empty state: ikon + pesan + aksi lanjutan
+      final cs = Theme.of(context).colorScheme;
+      final tt = Theme.of(context).textTheme;
+      final np = context.read<NotificationProvider>();
+      final onlyUnread = np.filter == NotifFilter.unread;
       return Center(
-        child: Text('Nothing here yet',
-            style: Theme.of(context)
-                .textTheme
-                .bodyMedium
-                ?.copyWith(color: Theme.of(context).colorScheme.outline)),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(Icons.notifications_none, size: 48, color: cs.outline),
+            const SizedBox(height: 12),
+            Text(onlyUnread ? "You're all caught up" : 'Nothing here yet',
+                style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+            const SizedBox(height: 4),
+            Text(
+                onlyUnread
+                    ? 'No unread notifications in this tab.'
+                    : 'New notifications will show up here.',
+                style: tt.bodySmall?.copyWith(color: cs.outline)),
+            if (onlyUnread)
+              TextButton(
+                onPressed: () => np.setFilter(NotifFilter.all),
+                child: const Text('Show all'),
+              ),
+          ],
+        ),
       );
     }
     final today = list.where((n) => n.today).toList();
@@ -365,6 +473,56 @@ class _NotificationsPageState extends State<NotificationsPage> {
           ),
         ],
       ),
+    );
+  }
+
+  // [M12] FAB Menu (speed dial): 3 aksi, masing-masing punya label teks
+  Widget _buildFabMenu() {
+    final tt = Theme.of(context).textTheme;
+    final actions = <_FabAction>[
+      _FabAction(Icons.chat_bubble_outline, 'Message seller', () => _push(const ChatPage())),
+      _FabAction(Icons.checkroom_outlined, 'View item', () => _push(const ProductDetailPage())),
+      _FabAction(Icons.tune, 'Notification settings', () => _push(const NotificationSettingsPage())),
+    ];
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        if (_fabOpen)
+          for (final a in actions) ...[
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Material(
+                  elevation: 2,
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(12),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    child: Text(a.label, style: tt.labelLarge),
+                  ),
+                ),
+                const SizedBox(width: 12),
+                FloatingActionButton.small(
+                  heroTag: 'fab_${a.label}',
+                  tooltip: a.label,
+                  onPressed: () {
+                    setState(() => _fabOpen = false);
+                    a.onTap();
+                  },
+                  child: Icon(a.icon),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+          ],
+        FloatingActionButton(
+          heroTag: 'fab_main_notifications',
+          tooltip: _fabOpen ? 'Close menu' : 'Quick actions',
+          onPressed: () => setState(() => _fabOpen = !_fabOpen),
+          child: Icon(_fabOpen ? Icons.close : Icons.add),
+        ),
+      ],
     );
   }
 
@@ -459,7 +617,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
               onSelected: (v) {
                 switch (v) {
                   case 'read':
-                    np.markAllRead();
+                    _markAllRead();
                     break;
                   case 'newest':
                     np.setSort(NotifSort.newest);
@@ -531,6 +689,7 @@ class _NotificationsPageState extends State<NotificationsPage> {
             );
           },
         ),
+        floatingActionButton: _buildFabMenu(),
         bottomNavigationBar: _buildBottomNav(isLandscape),
       ),
     );

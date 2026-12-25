@@ -47,6 +47,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
   late double _volume;
   late RangeValues _activeHours;
   late int _defaultTab;
+  bool _saving = false; // [M13] true selama proses simpan (indikator progress)
 
   @override
   void initState() {
@@ -68,15 +69,66 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
     super.dispose();
   }
 
-  void _save() {
+  // [M13] SnackBar floating
+  void _snack(String text) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        behavior: SnackBarBehavior.floating,
+        content: Text(text),
+      ));
+  }
+
+  // [M13] AlertDialog konfirmasi sebelum mengembalikan semua nilai ke default
+  Future<void> _confirmReset() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.restart_alt),
+        title: const Text('Reset to default?'),
+        content: const Text(
+            'All values on this page return to default. Saved settings stay until you tap Save.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Reset'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    setState(() {
+      _nameController.text = 'Maya';
+      _push = true;
+      _frequency = 'Instantly';
+      _categories = {
+        NotifCategory.order,
+        NotifCategory.message,
+        NotifCategory.promo,
+      };
+      _alertStyles = {'Sound', 'Badge'};
+      _volume = 70;
+      _activeHours = const RangeValues(6, 22);
+      _defaultTab = 0;
+    });
+    _snack('Reset to default');
+  }
+
+  Future<void> _save() async {
     // validate() menjalankan semua validator TextFormField di dalam Form
     if (!_formKey.currentState!.validate()) return;
     if (_push && _categories.isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Choose at least one category')),
-      );
+      _snack('Choose at least one category');
       return;
     }
+    // [M13] Indikator proses (simulasi menyimpan)
+    setState(() => _saving = true);
+    await Future.delayed(const Duration(milliseconds: 800));
+    if (!mounted) return;
     // [M10] Simpan ke Provider -> halaman Notification ikut ter-update
     context.read<NotificationProvider>().saveSettings(
           displayName: _nameController.text.trim(),
@@ -88,9 +140,8 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
           activeHours: _activeHours,
           defaultTab: _defaultTab,
         );
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Settings saved')),
-    );
+    setState(() => _saving = false);
+    _snack('Settings saved');
     // [M09] Navigator.pop: kembali ke halaman Notification
     Navigator.pop(context);
   }
@@ -167,6 +218,12 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
             child: ListView(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
               children: [
+                // [M13] LinearProgressIndicator saat proses simpan berjalan
+                if (_saving)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 8),
+                    child: LinearProgressIndicator(),
+                  ),
                 _label('Display name'),
                 TextFormField(
                   controller: _nameController,
@@ -287,6 +344,7 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                 // DropdownMenu: satu pilihan dari daftar tetap, hemat ruang
                 _label('Default tab'),
                 DropdownMenu<int>(
+                  key: ValueKey(_defaultTab),
                   initialSelection: _defaultTab,
                   expandedInsets: EdgeInsets.zero,
                   dropdownMenuEntries: [
@@ -300,14 +358,36 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                 const SizedBox(height: 24),
                 _summary(),
                 const SizedBox(height: 20),
+                // [M12] Button hierarchy: Filled (utama) > Outlined > Text (terendah)
                 FilledButton(
-                  onPressed: _save,
+                  onPressed: _saving ? null : _save,
                   style: FilledButton.styleFrom(
                     minimumSize: const Size.fromHeight(52),
                     shape: RoundedRectangleBorder(
                         borderRadius: BorderRadius.circular(16)),
                   ),
-                  child: const Text('Save settings'),
+                  child: _saving
+                      ? const SizedBox(
+                          width: 20,
+                          height: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Text('Save settings'),
+                ),
+                const SizedBox(height: 12),
+                OutlinedButton(
+                  onPressed: _saving ? null : _confirmReset,
+                  style: OutlinedButton.styleFrom(
+                    minimumSize: const Size.fromHeight(52),
+                    shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(16)),
+                  ),
+                  child: const Text('Reset to default'),
+                ),
+                const SizedBox(height: 4),
+                TextButton(
+                  onPressed: _saving ? null : () => Navigator.maybePop(context),
+                  child: const Text('Cancel'),
                 ),
               ],
             ),

@@ -53,6 +53,9 @@ class NotifItem {
 // [M11] Pilihan sorting daftar notifikasi (dipilih lewat PopupMenuButton)
 enum NotifSort { newest, unreadFirst }
 
+// [M12] Pilihan SegmentedButton: tampilkan semua / hanya yang belum dibaca
+enum NotifFilter { all, unread }
+
 class NotificationProvider extends ChangeNotifier {
   final List<NotifItem> _items = [
     NotifItem(
@@ -142,6 +145,16 @@ class NotificationProvider extends ChangeNotifier {
     notifyListeners();
   }
 
+  // ---------- [M12] Filter (SegmentedButton) ----------
+  NotifFilter _filter = NotifFilter.all;
+  NotifFilter get filter => _filter;
+
+  void setFilter(NotifFilter value) {
+    if (_filter == value) return;
+    _filter = value;
+    notifyListeners();
+  }
+
   // ---------- [M11] Sorting ----------
   NotifSort _sort = NotifSort.newest;
   NotifSort get sort => _sort;
@@ -162,7 +175,8 @@ class NotificationProvider extends ChangeNotifier {
     final visible = _items
         .where((n) =>
             enabledCategories.contains(n.category) &&
-            (category == null || n.category == category))
+            (category == null || n.category == category) &&
+            (_filter == NotifFilter.all || !n.read))
         .toList();
     if (_sort == NotifSort.unreadFirst) {
       return [
@@ -179,10 +193,24 @@ class NotificationProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  void markAllRead() {
-    for (final n in _items) {
+  // [M13] Menyimpan item yang baru ditandai dibaca agar bisa di-UNDO dari SnackBar
+  List<NotifItem> _lastMarked = [];
+
+  // Mengembalikan jumlah notifikasi yang ditandai dibaca
+  int markAllRead() {
+    _lastMarked = _items.where((n) => !n.read).toList();
+    for (final n in _lastMarked) {
       n.read = true;
     }
+    notifyListeners();
+    return _lastMarked.length;
+  }
+
+  void undoMarkAllRead() {
+    for (final n in _lastMarked) {
+      n.read = false;
+    }
+    _lastMarked = [];
     notifyListeners();
   }
 }

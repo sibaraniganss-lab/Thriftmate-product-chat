@@ -34,6 +34,52 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
     super.dispose();
   }
 
+  // [M13] SnackBar floating (umpan balik singkat)
+  void _snack(String text) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        behavior: SnackBarBehavior.floating,
+        content: Text(text),
+      ));
+  }
+
+  // [M13] SnackBar dengan aksi UNDO untuk toggle favorit
+  void _toggleFavorite() {
+    final fav = context.read<ProductProvider>();
+    fav.toggleFavorite();
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        behavior: SnackBarBehavior.floating,
+        content: Text(fav.isFavorite ? 'Added to favorites' : 'Removed from favorites'),
+        action: SnackBarAction(label: 'UNDO', onPressed: fav.toggleFavorite),
+      ));
+  }
+
+  // [M13] AlertDialog konfirmasi untuk aksi berisiko (lapor produk)
+  Future<void> _reportItem() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        icon: const Icon(Icons.flag_outlined),
+        title: const Text('Report this item?'),
+        content: const Text('Our team will review this listing. This action cannot be undone.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Report'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && mounted) _snack('Report sent. Thank you!');
+  }
+
   // [M09] Navigator.push: pindah ke halaman chat
   void _openChat() {
     Navigator.push(context, MaterialPageRoute(builder: (_) => const ChatPage()));
@@ -53,9 +99,14 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
     if (value != null && mounted) {
       // [M10] Simpan tawaran ke Provider -> kartu "Your offer" di ChatPage ikut berubah
       context.read<ChatProvider>().setOffer(value);
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text("Offer ${formatRupiah(value)} sent to Nara's Closet")),
-      );
+      // [M13] SnackBar floating dengan aksi VIEW -> buka chat
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(
+          behavior: SnackBarBehavior.floating,
+          content: Text("Offer ${formatRupiah(value)} sent to Nara's Closet"),
+          action: SnackBarAction(label: 'VIEW', onPressed: _openChat),
+        ));
     }
   }
 
@@ -78,11 +129,23 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
         ],
       ),
     );
-    if (ok == true && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Olive Linen Work Jacket dibeli!')),
-      );
-    }
+    if (ok != true || !mounted) return;
+    // [M13] Indikator proses: CircularProgressIndicator selama "memproses"
+    showDialog<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const Center(child: CircularProgressIndicator()),
+    );
+    await Future.delayed(const Duration(milliseconds: 1200));
+    if (!mounted) return;
+    Navigator.of(context).pop(); // tutup dialog loading
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        behavior: SnackBarBehavior.floating,
+        content: const Text('Olive Linen Work Jacket dibeli!'),
+        action: SnackBarAction(label: 'CHAT', onPressed: _openChat),
+      ));
   }
 
   @override
@@ -108,26 +171,23 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
         ),
         title: Text('Item Details',
             style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-        // [M09] Action utama (favorit) tampil, action lain masuk overflow menu
+        // [M12] IconButton + tooltip: ikon familiar, keterangan muncul saat ditahan
         actions: [
-          Center(
-            child: CircleIconButton(
-              icon: isFavorite ? Icons.favorite : Icons.favorite_border,
-              iconColor: isFavorite ? Colors.red : null,
-              // [M10] read: ubah state lewat Provider
-              onTap: () => context.read<ProductProvider>().toggleFavorite(),
-            ),
+          IconButton(
+            tooltip: 'Share',
+            icon: const Icon(Icons.share_outlined),
+            onPressed: () => _snack('Share link copied'),
           ),
-          PopupMenuButton<String>(
-            onSelected: (v) => ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(v == 'share' ? 'Share item...' : 'Report item...')),
+          IconButton.filledTonal(
+            tooltip: isFavorite ? 'Remove from favorites' : 'Add to favorites',
+            icon: Icon(
+              isFavorite ? Icons.favorite : Icons.favorite_border,
+              color: isFavorite ? Colors.red : null,
             ),
-            itemBuilder: (_) => const [
-              PopupMenuItem(value: 'share', child: Text('Share')),
-              PopupMenuItem(value: 'report', child: Text('Report')),
-            ],
+            // [M10] ubah state lewat Provider, [M13] beri umpan balik + UNDO
+            onPressed: _toggleFavorite,
           ),
-          const SizedBox(width: 4),
+          const SizedBox(width: 8),
         ],
       ),
       body: SingleChildScrollView(
@@ -169,6 +229,15 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
             _flawsCard(cs, tt),
             const SizedBox(height: 16),
             _sellerCard(cs, tt),
+            const SizedBox(height: 8),
+            // [M12] Text Button = prioritas terendah (tindakan sekunder)
+            Center(
+              child: TextButton.icon(
+                onPressed: _reportItem,
+                icon: const Icon(Icons.flag_outlined),
+                label: const Text('Report this item'),
+              ),
+            ),
           ],
         ),
       ),
@@ -182,15 +251,17 @@ class _ProductDetailPageState extends State<ProductDetailPage> {
         child: SafeArea(
           child: Row(
             children: [
-              OutlinedButton(
+              // [M12] Secondary = OutlinedButton, Primary (Buy Now) = FilledButton
+              OutlinedButton.icon(
                 onPressed: _makeOffer,
+                icon: const Icon(Icons.sell_outlined),
+                label: const Text('Offer'),
                 style: OutlinedButton.styleFrom(
-                  minimumSize: const Size(56, 56),
-                  padding: EdgeInsets.zero,
+                  minimumSize: const Size(0, 56),
+                  padding: const EdgeInsets.symmetric(horizontal: 16),
                   side: BorderSide(color: cs.primary),
                   shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
                 ),
-                child: const Icon(Icons.sell_outlined),
               ),
               const SizedBox(width: 12),
               Expanded(
